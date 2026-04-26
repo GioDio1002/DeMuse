@@ -1,0 +1,108 @@
+from demuse.services.evidence import normalize_evidence_items
+from demuse.services.search import ManualStubAdapter, SearchAdapter, SearchOrchestrator
+
+
+def test_normalize_evidence_dedupes_content() -> None:
+    raw = [
+        {
+            "source_platform": "stub",
+            "content": " Same content ",
+            "evidence_type": "review",
+            "confidence": 1.2,
+        },
+        {
+            "source_platform": "stub",
+            "content": "same   content",
+            "evidence_type": "review",
+            "confidence": 0.9,
+        },
+    ]
+
+    normalized = normalize_evidence_items(raw)
+
+    assert len(normalized) == 1
+    assert normalized[0].confidence == 1
+
+
+def test_normalize_evidence_clamps_confidence_to_zero_and_one() -> None:
+    raw = [
+        {
+            "source_platform": "stub",
+            "content": "too high",
+            "evidence_type": "review",
+            "confidence": 2,
+        },
+        {
+            "source_platform": "stub",
+            "content": "too low",
+            "evidence_type": "review",
+            "confidence": -0.5,
+        },
+    ]
+
+    normalized = normalize_evidence_items(raw)
+
+    assert [item.confidence for item in normalized] == [1, 0]
+
+
+def test_normalize_evidence_skips_items_missing_required_fields() -> None:
+    raw = [
+        {"content": "missing source", "evidence_type": "review", "confidence": 0.5},
+        {"source_platform": "stub", "evidence_type": "review", "confidence": 0.5},
+        {"source_platform": "stub", "content": "missing type", "confidence": 0.5},
+        {
+            "source_platform": "stub",
+            "content": "valid",
+            "evidence_type": "review",
+            "confidence": 0.5,
+        },
+    ]
+
+    normalized = normalize_evidence_items(raw)
+
+    assert len(normalized) == 1
+    assert normalized[0].content == "valid"
+
+
+def test_manual_stub_adapter_returns_attributed_evidence() -> None:
+    adapter = ManualStubAdapter()
+
+    items = adapter.search(song_name="晴天", singer="周杰伦", writer=None)
+
+    assert len(items) == 3
+    assert {item["evidence_type"] for item in items} == {
+        "credits",
+        "background",
+        "platform_metadata",
+    }
+    assert all(item["source_platform"] == "manual_stub" for item in items)
+    assert all("晴天" in item["content"] for item in items)
+
+
+class BrokenAdapter(SearchAdapter):
+    source_platform = "broken_stub"
+
+    def search(
+        self,
+        *,
+        song_name: str,
+        singer: str | None = None,
+        writer: str | None = None,
+    ) -> list[dict]:
+        raise RuntimeError("adapter exploded")
+
+
+def test_search_orchestrator_isolates_failed_adapters() -> None:
+    orchestrator = SearchOrchestrator(adapters=[BrokenAdapter(), ManualStubAdapter()])
+
+    result = orchestrator.search(song_name="晴天", singer="周杰伦", writer=None)
+
+    assert result.evidence
+    assert all(item.source_platform == "manual_stub" for item in result.evidence)
+    assert result.warnings == [
+        {
+            "adapter": "broken_stub",
+            "error": "adapter exploded",
+            "error_type": "RuntimeError",
+        }
+    ]
