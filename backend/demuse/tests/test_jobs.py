@@ -286,3 +286,46 @@ def test_default_job_service_bootstraps_schema_before_sql_storage(monkeypatch) -
     assert service.storage.__class__.__name__ == "SQLAlchemyJobStorage"
 
     delattr(main.app.state, "job_service")
+
+
+@pytest.mark.asyncio
+async def test_job_service_persists_running_stage_reasons(monkeypatch) -> None:
+    service_ref = {}
+    job_ref = {}
+    mock_provider = MockLLMProvider()
+
+    class InspectingProvider:
+        provider = "mock"
+        model = "inspecting"
+
+        async def analyze(self, song, evidence):
+            loaded = service_ref["service"].get_job(job_ref["job_id"])
+            assert loaded is not None
+            assert loaded.status == "running"
+            assert loaded.status_reason == "llm analysis"
+            return await mock_provider.analyze(song, evidence)
+
+    service = JobService(llm_provider=InspectingProvider(), storage=InMemoryJobStorage())
+    service_ref["service"] = service
+
+    import demuse.services.jobs as jobs_module
+
+    original_renderer = jobs_module.render_markdown_report
+
+    def inspecting_renderer(report):
+        loaded = service.get_job(job_ref["job_id"])
+        assert loaded is not None
+        assert loaded.status == "running"
+        assert loaded.status_reason == "rendering report"
+        return original_renderer(report)
+
+    monkeypatch.setattr(jobs_module, "render_markdown_report", inspecting_renderer)
+
+    job = await service.create_job(song_name="Stage Song", singer=None, writer=None)
+    job_ref["job_id"] = job.id
+    await service.process_job(job.id)
+
+    loaded = service.get_job(job.id)
+    assert loaded is not None
+    assert loaded.status == "completed"
+    assert loaded.status_reason is None

@@ -281,7 +281,7 @@ class JobService:
             search_result = self._search(job)
             job.evidence = search_result.evidence
             job.warnings = search_result.warnings
-            self.storage.save_job(job)
+            self._set_reason(job, "normalizing evidence")
             log_event(
                 "evidence.normalized",
                 job_id=job.id,
@@ -290,6 +290,7 @@ class JobService:
             )
 
             audio_analysis = skipped_audio_analysis(reason=AUDIO_SKIPPED_REASON)
+            self._set_reason(job, "llm analysis")
             llm_result = await self._analyze(job)
             report = build_report_json(
                 song=job.song_payload(),
@@ -298,6 +299,7 @@ class JobService:
                 audio_analysis=audio_analysis,
             )
             _append_warning_limitations(report, job.warnings)
+            self._set_reason(job, "rendering report")
             job.report = report
             job.markdown_report = render_markdown_report(report)
             log_event(
@@ -416,6 +418,10 @@ class JobService:
 
     def _transition(self, job: JobRecord, status: str, reason: str | None) -> None:
         job.status = status
+        job.status_reason = reason
+        self.storage.save_job(job)
+
+    def _set_reason(self, job: JobRecord, reason: str) -> None:
         job.status_reason = reason
         self.storage.save_job(job)
 
