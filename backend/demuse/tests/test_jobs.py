@@ -123,6 +123,9 @@ def test_api_job_and_report_routes_for_missing_running_and_completed_jobs() -> N
     missing_report = client.get(f"/api/analysis-jobs/{missing_id}/report.json")
     assert missing_report.status_code == 404
 
+    missing_markdown_report = client.get(f"/api/analysis-jobs/{missing_id}/report.md")
+    assert missing_markdown_report.status_code == 404
+
     response = client.post("/api/analysis-jobs", json={"song_name": "API Song"})
     assert response.status_code == 200
     job_id = response.json()["job_id"]
@@ -153,3 +156,36 @@ def test_api_job_and_report_routes_for_missing_running_and_completed_jobs() -> N
     queued_report = client.get(f"/api/analysis-jobs/{queued.id}/report.json")
     assert queued_report.status_code == 409
     assert queued_report.json()["detail"] == "Report is not available until the job completes."
+
+    queued_markdown_report = client.get(f"/api/analysis-jobs/{queued.id}/report.md")
+    assert queued_markdown_report.status_code == 409
+    assert (
+        queued_markdown_report.json()["detail"]
+        == "Report is not available until the job completes."
+    )
+
+    running = service.storage.create_job(
+        song_name="Running Song",
+        singer=None,
+        writer=None,
+        llm_provider="mock",
+        llm_model="deterministic-mock",
+    )
+    running.status = "running"
+    running.status_reason = "normalizing evidence"
+    service.storage.save_job(running)
+
+    running_response = client.get(f"/api/analysis-jobs/{running.id}")
+    assert running_response.status_code == 200
+    running_payload = running_response.json()
+    assert running_payload["status"] == "running"
+    assert running_payload["status_reason"] == "normalizing evidence"
+    assert running_payload["report_available"] is False
+    assert running_payload["report"] is None
+
+    running_markdown_report = client.get(f"/api/analysis-jobs/{running.id}/report.md")
+    assert running_markdown_report.status_code == 409
+    assert (
+        running_markdown_report.json()["detail"]
+        == "Report is not available until the job completes."
+    )
