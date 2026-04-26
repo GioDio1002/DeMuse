@@ -64,15 +64,17 @@ class EvidenceItem(Base):
     __tablename__ = "evidence_items"
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
-    analysis_job_id: Mapped[UUID] = mapped_column(
+    job_id: Mapped[UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("analysis_jobs.id", ondelete="CASCADE"), nullable=False
     )
     source_platform: Mapped[str] = mapped_column(String(80), nullable=False)
-    evidence_type: Mapped[str] = mapped_column(String(80), nullable=False)
+    source_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    title: Mapped[str | None] = mapped_column(Text, nullable=True)
     content: Mapped[str] = mapped_column(Text, nullable=False)
-    url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    evidence_type: Mapped[str] = mapped_column(String(80), nullable=False)
     confidence: Mapped[float] = mapped_column(nullable=False, default=0.0)
-    evidence_metadata: Mapped[dict[str, Any]] = mapped_column(
+    item_metadata: Mapped[dict[str, Any]] = mapped_column(
+        "metadata",
         json_type,
         nullable=False,
         default=dict,
@@ -90,12 +92,13 @@ class AnalysisReport(Base):
     __tablename__ = "analysis_reports"
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
-    analysis_job_id: Mapped[UUID] = mapped_column(
+    job_id: Mapped[UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("analysis_jobs.id", ondelete="CASCADE"), nullable=False,
         unique=True,
     )
     report_json: Mapped[dict[str, Any]] = mapped_column(json_type, nullable=False)
-    markdown: Mapped[str] = mapped_column(Text, nullable=False)
+    report_markdown: Mapped[str] = mapped_column(Text, nullable=False)
+    audio_analysis: Mapped[dict[str, Any]] = mapped_column(json_type, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utc_now,
@@ -112,15 +115,15 @@ class LLMCallLog(Base):
     __tablename__ = "llm_call_logs"
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
-    analysis_job_id: Mapped[UUID] = mapped_column(
+    job_id: Mapped[UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("analysis_jobs.id", ondelete="CASCADE"), nullable=False
     )
     provider: Mapped[str] = mapped_column(String(32), nullable=False)
     model: Mapped[str | None] = mapped_column(String(255), nullable=True)
     request_hash: Mapped[str] = mapped_column(String(128), nullable=False)
-    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    response_status: Mapped[str] = mapped_column(String(32), nullable=False)
+    latency_ms: Mapped[int | None] = mapped_column(nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
-    duration_ms: Mapped[int | None] = mapped_column(nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utc_now,
@@ -131,5 +134,5 @@ class LLMCallLog(Base):
 
 
 Index("ix_analysis_jobs_status_created_at", AnalysisJob.status, AnalysisJob.created_at)
-Index("ix_evidence_items_job_type", EvidenceItem.analysis_job_id, EvidenceItem.evidence_type)
-Index("ix_llm_call_logs_job_created_at", LLMCallLog.analysis_job_id, LLMCallLog.created_at)
+Index("ix_evidence_items_job_type", EvidenceItem.job_id, EvidenceItem.evidence_type)
+Index("ix_llm_call_logs_job_created_at", LLMCallLog.job_id, LLMCallLog.created_at)

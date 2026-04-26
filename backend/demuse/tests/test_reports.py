@@ -55,5 +55,10 @@ def test_report_json_uses_canonical_sections() -> None:
     assert report["evidence_summary"]["source_count"] == 0
     assert report["music_analysis"] == llm_result["music_analysis"]
     assert report["audio_analysis"]["status"] == "skipped"
+    assert report["audio_analysis"]["future_supported_inputs"] == [
+        "uploaded_audio_file",
+        "local_audio_path",
+        "approved_source_url",
+    ]
     assert report["ai_music_prompts"] == llm_result["ai_music_prompts"]
     assert report["style_tags"] == llm_result["style_tags"]

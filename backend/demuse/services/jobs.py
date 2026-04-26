@@ -188,41 +188,43 @@ class SQLAlchemyJobStorage:
             row.llm_model = job.llm_model
             row.updated_at = datetime.now(UTC)
 
-            session.execute(delete(EvidenceItem).where(EvidenceItem.analysis_job_id == job.id))
+            session.execute(delete(EvidenceItem).where(EvidenceItem.job_id == job.id))
             for item in job.evidence:
                 session.add(
                     EvidenceItem(
-                        analysis_job_id=job.id,
+                        job_id=job.id,
                         source_platform=item.source_platform,
-                        evidence_type=item.evidence_type,
+                        source_url=item.url,
+                        title=_metadata_text(item.metadata, "title"),
                         content=item.content,
-                        url=item.url,
+                        evidence_type=item.evidence_type,
                         confidence=item.confidence,
-                        evidence_metadata=dict(item.metadata),
+                        item_metadata=dict(item.metadata),
                     )
                 )
 
-            session.execute(delete(AnalysisReport).where(AnalysisReport.analysis_job_id == job.id))
+            session.execute(delete(AnalysisReport).where(AnalysisReport.job_id == job.id))
             if job.report is not None and job.markdown_report is not None:
                 session.add(
                     AnalysisReport(
-                        analysis_job_id=job.id,
+                        job_id=job.id,
                         report_json=job.report,
-                        markdown=job.markdown_report,
+                        report_markdown=job.markdown_report,
+                        audio_analysis=job.report.get("audio_analysis", {}) if job.report else {},
                     )
                 )
 
-            session.execute(delete(LLMCallLog).where(LLMCallLog.analysis_job_id == job.id))
+            session.execute(delete(LLMCallLog).where(LLMCallLog.job_id == job.id))
             for call in job.llm_call_logs:
                 session.add(
                     LLMCallLog(
-                        analysis_job_id=job.id,
+                        job_id=job.id,
                         provider=call.provider,
                         model=call.model,
                         request_hash=call.request_hash,
-                        status=call.status,
+                        response_status=call.status,
+                        latency_ms=call.duration_ms,
                         error_message=call.error_message,
-                        duration_ms=call.duration_ms,
                         created_at=call.created_at,
                     )
                 )
@@ -464,22 +466,22 @@ def _job_from_row(row: AnalysisJob) -> JobRecord:
                 source_platform=item.source_platform,
                 evidence_type=item.evidence_type,
                 content=item.content,
-                url=item.url,
+                url=item.source_url,
                 confidence=item.confidence,
-                metadata=dict(item.evidence_metadata or {}),
+                metadata=dict(item.item_metadata or {}),
             )
             for item in row.evidence_items
         ],
         warnings=list(row.warnings or []),
         report=dict(row.report.report_json) if row.report is not None else None,
-        markdown_report=row.report.markdown if row.report is not None else None,
+        markdown_report=row.report.report_markdown if row.report is not None else None,
         llm_call_logs=[
             LLMCallRecord(
                 provider=call.provider,
                 model=call.model,
                 request_hash=call.request_hash,
-                status=call.status,
-                duration_ms=call.duration_ms,
+                status=call.response_status,
+                duration_ms=call.latency_ms,
                 error_message=call.error_message,
                 created_at=call.created_at,
             )
@@ -518,3 +520,8 @@ def _request_hash(song: dict[str, Any], evidence: list[NormalizedEvidenceItem]) 
     }
     encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
+
+
+def _metadata_text(metadata: dict[str, Any], key: str) -> str | None:
+    value = metadata.get(key)
+    return value if isinstance(value, str) and value.strip() else None

@@ -1,3 +1,5 @@
+from time import sleep
+
 from demuse.services.evidence import normalize_evidence_items
 from demuse.services.search import ManualStubAdapter, SearchAdapter, SearchOrchestrator
 
@@ -133,3 +135,43 @@ def test_search_orchestrator_allows_explicit_empty_adapter_list() -> None:
 
     assert result.evidence == []
     assert result.warnings == []
+
+
+class SlowAdapter(SearchAdapter):
+    source_platform = "slow_stub"
+
+    def search(
+        self,
+        *,
+        song_name: str,
+        singer: str | None = None,
+        writer: str | None = None,
+    ) -> list[dict]:
+        sleep(0.2)
+        return [
+            {
+                "source_platform": self.source_platform,
+                "content": "too late",
+                "evidence_type": "review",
+                "confidence": 0.5,
+            }
+        ]
+
+
+def test_search_orchestrator_enforces_adapter_timeout() -> None:
+    orchestrator = SearchOrchestrator(
+        adapters=[SlowAdapter(), ManualStubAdapter()],
+        timeout_seconds=0.01,
+    )
+
+    result = orchestrator.search(song_name="晴天", singer="周杰伦", writer=None)
+
+    assert result.evidence
+    assert all(item.source_platform == "manual_stub" for item in result.evidence)
+    assert result.warnings == [
+        {
+            "adapter": "slow_stub",
+            "error": "adapter timed out after 0.01s",
+            "error_type": "TimeoutError",
+        }
+    ]

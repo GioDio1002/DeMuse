@@ -202,7 +202,12 @@ def sqlalchemy_storage():
 
     engine = create_engine("sqlite+pysqlite:///:memory:", connect_args={"check_same_thread": False})
     Base.metadata.create_all(engine)
-    SessionFactory = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
+    SessionFactory = sessionmaker(
+        bind=engine,
+        autoflush=False,
+        autocommit=False,
+        expire_on_commit=False,
+    )
     return SQLAlchemyJobStorage(SessionFactory)
 
 
@@ -329,3 +334,52 @@ async def test_job_service_persists_running_stage_reasons(monkeypatch) -> None:
     assert loaded is not None
     assert loaded.status == "completed"
     assert loaded.status_reason is None
+
+
+def test_persistence_models_match_approved_column_contract() -> None:
+    from demuse.models import AnalysisJob, AnalysisReport, EvidenceItem, LLMCallLog
+
+    assert {
+        "id",
+        "song_name",
+        "singer",
+        "writer",
+        "status",
+        "status_reason",
+        "warnings",
+        "llm_provider",
+        "llm_model",
+        "created_at",
+        "updated_at",
+    }.issubset(AnalysisJob.__table__.columns.keys())
+    assert {
+        "id",
+        "job_id",
+        "source_platform",
+        "source_url",
+        "title",
+        "content",
+        "evidence_type",
+        "confidence",
+        "metadata",
+        "created_at",
+    }.issubset(EvidenceItem.__table__.columns.keys())
+    assert {
+        "id",
+        "job_id",
+        "report_json",
+        "report_markdown",
+        "audio_analysis",
+        "created_at",
+    }.issubset(AnalysisReport.__table__.columns.keys())
+    assert {
+        "id",
+        "job_id",
+        "provider",
+        "model",
+        "request_hash",
+        "response_status",
+        "latency_ms",
+        "error_message",
+        "created_at",
+    }.issubset(LLMCallLog.__table__.columns.keys())

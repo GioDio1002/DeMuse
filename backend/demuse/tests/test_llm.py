@@ -103,7 +103,7 @@ def test_audio_analysis_is_skipped_in_mvp() -> None:
 
     assert payload["status"] == "skipped"
     assert payload["reason"] == "Audio ingestion is not part of Task 4"
-    assert payload["future_supported_inputs"] == ["audio_file", "streaming_url", "stem_tracks"]
+    assert payload["future_supported_inputs"] == ["uploaded_audio_file", "local_audio_path", "approved_source_url"]
 
 
 def test_provider_payload_rejects_missing_music_analysis_section() -> None:

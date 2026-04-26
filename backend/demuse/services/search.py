@@ -1,7 +1,10 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
+from queue import Queue
+from threading import Thread
 from typing import Any
 
+from demuse.config import get_settings
 from demuse.services.evidence import NormalizedEvidenceItem, normalize_evidence_items
 
 
@@ -71,8 +74,13 @@ class SearchResult:
 
 
 class SearchOrchestrator:
-    def __init__(self, adapters: list[SearchAdapter] | None = None) -> None:
+    def __init__(
+        self,
+        adapters: list[SearchAdapter] | None = None,
+        timeout_seconds: float | None = None,
+    ) -> None:
         self.adapters = [ManualStubAdapter()] if adapters is None else adapters
+        self.timeout_seconds = timeout_seconds or get_settings().search_adapter_timeout_seconds
 
     def search(
         self,
@@ -87,7 +95,13 @@ class SearchOrchestrator:
         for adapter in self.adapters:
             try:
                 raw_evidence.extend(
-                    adapter.search(song_name=song_name, singer=singer, writer=writer)
+                    _run_adapter_with_timeout(
+                        adapter,
+                        timeout_seconds=self.timeout_seconds,
+                        song_name=song_name,
+                        singer=singer,
+                        writer=writer,
+                    )
                 )
             except Exception as exc:
                 warnings.append(
@@ -102,3 +116,33 @@ class SearchOrchestrator:
             evidence=normalize_evidence_items(raw_evidence),
             warnings=warnings,
         )
+
+
+def _run_adapter_with_timeout(
+    adapter: SearchAdapter,
+    *,
+    timeout_seconds: float,
+    song_name: str,
+    singer: str | None,
+    writer: str | None,
+) -> list[dict[str, Any]]:
+    result_queue: Queue[tuple[str, list[dict[str, Any]] | BaseException]] = Queue(maxsize=1)
+
+    def target() -> None:
+        try:
+            result_queue.put(
+                ("ok", adapter.search(song_name=song_name, singer=singer, writer=writer))
+            )
+        except BaseException as exc:  # propagate adapter failures through the normal warning path
+            result_queue.put(("error", exc))
+
+    worker = Thread(target=target, daemon=True)
+    worker.start()
+    worker.join(timeout_seconds)
+    if worker.is_alive():
+        raise TimeoutError(f"adapter timed out after {timeout_seconds:g}s")
+
+    status, payload = result_queue.get_nowait()
+    if status == "error":
+        raise payload
+    return payload
