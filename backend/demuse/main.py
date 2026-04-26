@@ -66,7 +66,11 @@ def _build_llm_provider() -> MockLLMProvider | OllamaLLMProvider:
     settings = get_settings()
     if settings.llm_provider == "mock":
         return MockLLMProvider()
-    return OllamaLLMProvider(base_url=settings.ollama_base_url, model=settings.ollama_model)
+    return OllamaLLMProvider(
+        base_url=settings.ollama_base_url,
+        model=settings.ollama_model,
+        timeout=settings.ollama_timeout_seconds,
+    )
 
 
 def _load_job_or_404(job_id: UUID) -> JobRecord:

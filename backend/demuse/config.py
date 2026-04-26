@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     llm_provider: Literal["mock", "ollama"] = "ollama"
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "llama3:latest"
+    ollama_timeout_seconds: float = Field(default=90.0, gt=0)
     search_adapter_timeout_seconds: float = Field(default=4.0, gt=0)
 
 

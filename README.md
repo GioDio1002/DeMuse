@@ -40,7 +40,7 @@ npm install
 npm run dev
 ```
 
-The frontend uses relative `/api` request paths. The current Vite config does not define a backend proxy, so use backend-direct curl commands for API smoke testing at `http://localhost:8000`. If serving the UI separately through Vite, same-origin API calls require a proxy or a deployment layer that routes `/api` to the FastAPI backend.
+The frontend uses relative `/api` request paths. Vite proxies `/api` to `http://localhost:8000`, so keep the FastAPI backend running while using the local React dev server.
 
 ## LLM Providers
 

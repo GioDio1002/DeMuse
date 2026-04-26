@@ -97,9 +97,9 @@ cd frontend
 npm run dev
 ```
 
-Open the Vite URL shown in the terminal to inspect the UI shell.
+Open the Vite URL shown in the terminal to use the UI.
 
-Important: frontend API calls use relative `/api` paths. The current Vite config has no proxy, so submitting from `http://localhost:5173` is not a supported smoke path yet. Use the backend-direct curl flow above for end-to-end API validation. Running the Vite UI against the backend requires same-origin routing for `/api` or adding a local proxy in Vite.
+Frontend API calls use relative `/api` paths. Vite proxies `/api` to `http://localhost:8000`, so keep the FastAPI backend running while submitting songs from `http://localhost:5173`.
 
 ## 7. Full Validation Commands
 
