@@ -52,6 +52,36 @@ const completedReport: AnalysisReport = {
   style_tags: ["modal jazz", "nocturne", "studio room"],
 };
 
+const secondReport: AnalysisReport = {
+  ...completedReport,
+  song: {
+    song_name: "Hallelujah",
+    singer: "Jeff Buckley",
+    writer: "Leonard Cohen",
+  },
+  music_analysis: {
+    ...completedReport.music_analysis,
+    composition: ["Second job analysis stays active in the UI."],
+  },
+  ai_music_prompts: {
+    universal: "Second job prompt should stay visible.",
+    professional: "Second professional prompt should stay visible.",
+    minimal: "Second minimal prompt should stay visible.",
+  },
+  style_tags: ["folk hymn", "second job"],
+};
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((innerResolve, innerReject) => {
+    resolve = innerResolve;
+    reject = innerReject;
+  });
+
+  return { promise, resolve, reject };
+}
+
 function captureAnalysisPoll() {
   let poll: (() => void) | undefined;
   const realSetInterval = window.setInterval.bind(window);
@@ -298,5 +328,113 @@ describe("App", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/second submit failed/i);
     expect(screen.getByText(/Ready for a fresh song analysis/i)).toBeInTheDocument();
     expect(screen.queryByText(/mock-demuse/i)).not.toBeInTheDocument();
+  });
+
+  it("ignores a stale previous job poll response after a newer submission starts", async () => {
+    const pollInterval = captureAnalysisPoll();
+    const staleJobResponse = deferred<Awaited<ReturnType<typeof api.getAnalysisJob>>>();
+
+    mockApi.createAnalysisJob
+      .mockResolvedValueOnce({
+        job_id: "job-stale",
+        status: "queued",
+        llm_provider: "mock",
+        llm_model: "mock-stale",
+        song_name: "Blue in Green",
+        singer: "Miles Davis",
+        writer: "Bill Evans",
+      })
+      .mockResolvedValueOnce({
+        job_id: "job-current",
+        status: "queued",
+        llm_provider: "mock",
+        llm_model: "mock-current",
+        song_name: "Hallelujah",
+        singer: "Jeff Buckley",
+        writer: "Leonard Cohen",
+      });
+    mockApi.getAnalysisJob
+      .mockResolvedValueOnce({
+        job_id: "job-stale",
+        status: "running",
+        status_reason: null,
+        report_available: false,
+        llm_provider: "mock",
+        llm_model: "mock-stale",
+        warnings: [],
+        report: null,
+      })
+      .mockReturnValueOnce(staleJobResponse.promise)
+      .mockResolvedValueOnce({
+        job_id: "job-stale",
+        status: "completed",
+        status_reason: null,
+        report_available: true,
+        llm_provider: "mock",
+        llm_model: "mock-stale",
+        warnings: [],
+        report: completedReport,
+      })
+      .mockResolvedValueOnce({
+        job_id: "job-current",
+        status: "completed",
+        status_reason: null,
+        report_available: true,
+        llm_provider: "mock",
+        llm_model: "mock-current",
+        warnings: [],
+        report: secondReport,
+      });
+
+    render(<App />);
+
+    const songInput = screen.getByLabelText(/song name/i);
+    const singerInput = screen.getByLabelText(/singer/i);
+    const writerInput = screen.getByLabelText(/writer/i);
+
+    await userEvent.type(songInput, "Blue in Green");
+    await userEvent.click(screen.getByRole("button", { name: /analyze/i }));
+    await waitFor(() => expect(mockApi.getAnalysisJob).toHaveBeenCalledWith("job-stale"));
+    await waitFor(() => expect(screen.getByText(/Running/i)).toBeInTheDocument());
+
+    await act(async () => {
+      pollInterval.poll?.();
+      await Promise.resolve();
+    });
+    expect(mockApi.getAnalysisJob).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      pollInterval.poll?.();
+      await Promise.resolve();
+    });
+    expect(await screen.findByText(/modal jazz ballad form/i)).toBeInTheDocument();
+
+    await userEvent.clear(songInput);
+    await userEvent.type(songInput, "Hallelujah");
+    await userEvent.type(singerInput, "Jeff Buckley");
+    await userEvent.type(writerInput, "Leonard Cohen");
+    await userEvent.click(screen.getByRole("button", { name: /analyze/i }));
+
+    expect(await screen.findByText(/Second job analysis stays active/i)).toBeInTheDocument();
+    expect(screen.getByText(/mock-current/i)).toBeInTheDocument();
+
+    await act(async () => {
+      staleJobResponse.resolve({
+        job_id: "job-stale",
+        status: "completed",
+        status_reason: null,
+        report_available: true,
+        llm_provider: "mock",
+        llm_model: "mock-stale",
+        warnings: [],
+        report: completedReport,
+      });
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText(/Second job analysis stays active/i)).toBeInTheDocument();
+    expect(screen.getByText(/mock-current/i)).toBeInTheDocument();
+    expect(screen.queryByText(/modal jazz ballad form/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/mock-stale/i)).not.toBeInTheDocument();
   });
 });
