@@ -36,7 +36,7 @@ def normalize_evidence_items(raw_items: Iterable[dict[str, Any]]) -> list[Normal
                 content=content,
                 url=_clean_optional_text(raw_item.get("url")),
                 confidence=_clamp_confidence(raw_item.get("confidence", 0.0)),
-                metadata=metadata if isinstance(metadata, dict) else {},
+                metadata=metadata.copy() if isinstance(metadata, dict) else {},
             )
         )
 

@@ -72,7 +72,7 @@ class SearchResult:
 
 class SearchOrchestrator:
     def __init__(self, adapters: list[SearchAdapter] | None = None) -> None:
-        self.adapters = adapters or [ManualStubAdapter()]
+        self.adapters = [ManualStubAdapter()] if adapters is None else adapters
 
     def search(
         self,

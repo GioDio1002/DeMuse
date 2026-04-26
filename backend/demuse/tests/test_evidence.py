@@ -64,6 +64,24 @@ def test_normalize_evidence_skips_items_missing_required_fields() -> None:
     assert normalized[0].content == "valid"
 
 
+def test_normalize_evidence_copies_metadata_dict() -> None:
+    metadata = {"album": "Fantasy"}
+    raw = [
+        {
+            "source_platform": "stub",
+            "content": "valid",
+            "evidence_type": "review",
+            "confidence": 0.5,
+            "metadata": metadata,
+        },
+    ]
+
+    normalized = normalize_evidence_items(raw)
+    metadata["album"] = "Mutated"
+
+    assert normalized[0].metadata == {"album": "Fantasy"}
+
+
 def test_manual_stub_adapter_returns_attributed_evidence() -> None:
     adapter = ManualStubAdapter()
 
@@ -106,3 +124,12 @@ def test_search_orchestrator_isolates_failed_adapters() -> None:
             "error_type": "RuntimeError",
         }
     ]
+
+
+def test_search_orchestrator_allows_explicit_empty_adapter_list() -> None:
+    orchestrator = SearchOrchestrator(adapters=[])
+
+    result = orchestrator.search(song_name="晴天", singer="周杰伦", writer=None)
+
+    assert result.evidence == []
+    assert result.warnings == []
