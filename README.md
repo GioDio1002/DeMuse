@@ -63,11 +63,12 @@ LLM_PROVIDER=mock uvicorn demuse.main:app --reload --port 8000
 See [docs/local-smoke.md](docs/local-smoke.md) for the concrete end-to-end local smoke flow. The short backend-direct API check is:
 
 ```bash
-curl -sS -X POST http://localhost:8000/api/analysis-jobs \
+JOB_ID=$(curl -sS -X POST http://localhost:8000/api/analysis-jobs \
   -H 'Content-Type: application/json' \
-  -d '{"song_name":"Blue in Green","singer":"Miles Davis","writer":"Bill Evans"}'
+  -d '{"song_name":"Blue in Green","singer":"Miles Davis","writer":"Bill Evans"}' \
+  | python -c 'import json,sys; print(json.load(sys.stdin)["job_id"])')
 
-curl -sS http://localhost:8000/api/analysis-jobs/<job_id>
+curl -sS "http://localhost:8000/api/analysis-jobs/$JOB_ID"
 ```
 
 Confirm the completed response includes `report.audio_analysis.status` equal to `skipped`.

@@ -2,6 +2,19 @@
 
 This flow verifies the MVP integration without requiring a live LLM model. It starts PostgreSQL, runs the backend with the deterministic mock provider, submits one analysis job, confirms the MVP audio-analysis boundary is skipped, and starts the frontend.
 
+## 0. Prerequisites
+
+From the repository root, install dependencies and create a local env file:
+
+```bash
+cp .env.example .env
+cd backend
+python -m pip install -e '.[dev]'
+cd ../frontend
+npm install
+cd ..
+```
+
 ## 1. Start PostgreSQL
 
 From the repository root:
@@ -23,15 +36,17 @@ The backend initializes MVP SQLAlchemy tables with its local `create_all` bootst
 
 ## 3. Create an Analysis Job
 
-In another terminal, submit song metadata directly to the backend:
+In another terminal, submit song metadata directly to the backend and capture the returned ID:
 
 ```bash
-curl -sS -X POST http://localhost:8000/api/analysis-jobs \
+JOB_ID=$(curl -sS -X POST http://localhost:8000/api/analysis-jobs \
   -H 'Content-Type: application/json' \
-  -d '{"song_name":"Blue in Green","singer":"Miles Davis","writer":"Bill Evans"}'
+  -d '{"song_name":"Blue in Green","singer":"Miles Davis","writer":"Bill Evans"}' \
+  | python -c 'import json,sys; print(json.load(sys.stdin)["job_id"])')
+echo "$JOB_ID"
 ```
 
-Expected shape:
+Expected POST response shape before ID extraction:
 
 ```json
 {
@@ -47,10 +62,10 @@ Expected shape:
 
 ## 4. Fetch Job Status
 
-Replace `<job_id>` with the ID returned by the POST request:
+Use the captured `JOB_ID`:
 
 ```bash
-curl -sS http://localhost:8000/api/analysis-jobs/<job_id>
+curl -sS "http://localhost:8000/api/analysis-jobs/$JOB_ID"
 ```
 
 If the first response is still `queued` or `running`, retry the same GET after a moment.
@@ -82,9 +97,9 @@ cd frontend
 npm run dev
 ```
 
-Open the Vite URL shown in the terminal and submit the same song.
+Open the Vite URL shown in the terminal to inspect the UI shell.
 
-Frontend API calls use relative `/api` paths. The current Vite config has no proxy, so backend-direct curl smoke testing should use `http://localhost:8000`. Running the Vite UI against the backend requires same-origin routing for `/api` or adding a local proxy in Vite.
+Important: frontend API calls use relative `/api` paths. The current Vite config has no proxy, so submitting from `http://localhost:5173` is not a supported smoke path yet. Use the backend-direct curl flow above for end-to-end API validation. Running the Vite UI against the backend requires same-origin routing for `/api` or adding a local proxy in Vite.
 
 ## 7. Full Validation Commands
 
