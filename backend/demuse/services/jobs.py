@@ -9,7 +9,7 @@ from time import perf_counter
 from typing import Any, Protocol
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from demuse.database import SessionLocal
@@ -74,6 +74,8 @@ class JobStorage(Protocol):
 
     def get_job(self, job_id: UUID) -> JobRecord | None: ...
 
+    def claim_job(self, job_id: UUID, *, reason: str) -> JobRecord | None: ...
+
     def save_job(self, job: JobRecord) -> JobRecord: ...
 
 
@@ -104,6 +106,14 @@ class InMemoryJobStorage:
 
     def get_job(self, job_id: UUID) -> JobRecord | None:
         return self._jobs.get(job_id)
+
+    def claim_job(self, job_id: UUID, *, reason: str) -> JobRecord | None:
+        job = self._jobs.get(job_id)
+        if job is None or job.status != "queued":
+            return None
+        job.status = "running"
+        job.status_reason = reason
+        return self.save_job(job)
 
     def save_job(self, job: JobRecord) -> JobRecord:
         job.updated_at = datetime.now(UTC)
@@ -140,6 +150,22 @@ class SQLAlchemyJobStorage:
 
     def get_job(self, job_id: UUID) -> JobRecord | None:
         with self.session_factory() as session:
+            row = session.get(AnalysisJob, job_id)
+            if row is None:
+                return None
+            return _job_from_row(row)
+
+    def claim_job(self, job_id: UUID, *, reason: str) -> JobRecord | None:
+        with self.session_factory() as session:
+            result = session.execute(
+                update(AnalysisJob)
+                .where(AnalysisJob.id == job_id, AnalysisJob.status == "queued")
+                .values(status="running", status_reason=reason, updated_at=datetime.now(UTC))
+            )
+            if result.rowcount != 1:
+                session.rollback()
+                return None
+            session.commit()
             row = session.get(AnalysisJob, job_id)
             if row is None:
                 return None
@@ -247,11 +273,10 @@ class JobService:
         return self.storage.get_job(job_id)
 
     async def process_job(self, job_id: UUID) -> None:
-        job = self.storage.get_job(job_id)
+        job = self.storage.claim_job(job_id, reason="searching evidence")
         if job is None:
             return
 
-        self._transition(job, "running", "searching evidence")
         try:
             search_result = self._search(job)
             job.evidence = search_result.evidence

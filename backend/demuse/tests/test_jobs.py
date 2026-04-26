@@ -240,3 +240,49 @@ async def test_sqlalchemy_storage_persists_warnings(sqlalchemy_storage) -> None:
     assert reloaded.warnings == [
         {"adapter": "broken_stub", "error": "adapter exploded", "error_type": "RuntimeError"}
     ]
+
+
+@pytest.mark.asyncio
+async def test_process_job_claims_queued_job_once() -> None:
+    service = JobService(llm_provider=MockLLMProvider(), storage=InMemoryJobStorage())
+
+    job = await service.create_job(song_name="Single Claim", singer=None, writer=None)
+    await service.process_job(job.id)
+    await service.process_job(job.id)
+
+    loaded = service.get_job(job.id)
+    assert loaded is not None
+    assert loaded.status == "completed"
+    assert len(loaded.llm_call_logs) == 1
+
+
+@pytest.mark.asyncio
+async def test_sqlalchemy_storage_claims_queued_job_once(sqlalchemy_storage) -> None:
+    service = JobService(llm_provider=MockLLMProvider(), storage=sqlalchemy_storage)
+
+    job = await service.create_job(song_name="SQL Single Claim", singer=None, writer=None)
+    await service.process_job(job.id)
+    await service.process_job(job.id)
+
+    loaded = service.get_job(job.id)
+    assert loaded is not None
+    assert loaded.status == "completed"
+    assert len(loaded.llm_call_logs) == 1
+
+
+def test_default_job_service_bootstraps_schema_before_sql_storage(monkeypatch) -> None:
+    from demuse import main
+
+    if hasattr(main.app.state, "job_service"):
+        delattr(main.app.state, "job_service")
+
+    calls = []
+    monkeypatch.setattr(main, "init_db", lambda: calls.append("init"))
+    monkeypatch.setattr(main, "_build_llm_provider", MockLLMProvider)
+
+    service = main.get_job_service()
+
+    assert calls == ["init"]
+    assert service.storage.__class__.__name__ == "SQLAlchemyJobStorage"
+
+    delattr(main.app.state, "job_service")

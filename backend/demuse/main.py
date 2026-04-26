@@ -4,6 +4,7 @@ from fastapi import BackgroundTasks, FastAPI, HTTPException
 from fastapi.responses import Response
 
 from demuse.config import get_settings
+from demuse.database import init_db
 from demuse.schemas import AnalysisJobCreate, AnalysisJobCreateResponse, AnalysisJobStatusResponse
 from demuse.services.jobs import JobRecord, JobService
 from demuse.services.llm import MockLLMProvider, OllamaLLMProvider
@@ -56,6 +57,7 @@ def get_analysis_report_markdown(job_id: UUID) -> Response:
 
 def get_job_service() -> JobService:
     if not hasattr(app.state, "job_service"):
+        init_db()
         app.state.job_service = JobService(llm_provider=_build_llm_provider())
     return app.state.job_service
 
