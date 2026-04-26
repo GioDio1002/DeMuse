@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -33,6 +33,18 @@ class AnalysisJobCreateResponse(BaseModel):
     job_id: UUID
     status: Literal["queued"]
     llm_provider: Literal["mock", "ollama"]
+    llm_model: str | None = None
     song_name: str
     singer: str | None = None
     writer: str | None = None
+
+
+class AnalysisJobStatusResponse(BaseModel):
+    job_id: UUID
+    status: Literal["queued", "running", "completed", "failed"]
+    status_reason: str | None = None
+    report_available: bool
+    llm_provider: str
+    llm_model: str | None = None
+    warnings: list[dict[str, str]] = Field(default_factory=list)
+    report: dict[str, Any] | None = None

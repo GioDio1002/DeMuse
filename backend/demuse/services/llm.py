@@ -33,6 +33,9 @@ class LLMProvider(ABC):
 
 
 class MockLLMProvider(LLMProvider):
+    provider = "mock"
+    model = "deterministic-mock"
+
     async def analyze(self, song: dict[str, Any], evidence: list[Any]) -> dict[str, Any]:
         return self.analyze_sync(song=song, evidence=evidence)
 
@@ -68,6 +71,8 @@ class MockLLMProvider(LLMProvider):
 
 
 class OllamaLLMProvider(LLMProvider):
+    provider = "ollama"
+
     def __init__(
         self,
         *,
