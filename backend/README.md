@@ -51,18 +51,19 @@ curl -sS http://localhost:11434/api/tags
 
 ## API Smoke
 
-Create a job:
+Create a job and capture the returned ID:
 
 ```bash
-curl -sS -X POST http://localhost:8000/api/analysis-jobs \
+JOB_ID=$(curl -sS -X POST http://localhost:8000/api/analysis-jobs \
   -H 'Content-Type: application/json' \
-  -d '{"song_name":"Blue in Green","singer":"Miles Davis","writer":"Bill Evans"}'
+  -d '{"song_name":"Blue in Green","singer":"Miles Davis","writer":"Bill Evans"}' \
+  | python -c 'import json,sys; print(json.load(sys.stdin)["job_id"])')
 ```
 
-Fetch job status, replacing `<job_id>` with the returned ID:
+Fetch job status:
 
 ```bash
-curl -sS http://localhost:8000/api/analysis-jobs/<job_id>
+curl -sS "http://localhost:8000/api/analysis-jobs/$JOB_ID"
 ```
 
 For the MVP, completed reports should include `report.audio_analysis.status` equal to `skipped`.

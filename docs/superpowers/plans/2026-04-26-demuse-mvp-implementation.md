@@ -652,7 +652,7 @@ Create `docs/local-smoke.md` with:
 4. GET /api/analysis-jobs/{job_id}
 5. Confirm audio_analysis.status is skipped
 6. cd frontend && npm run dev
-7. Open the UI and submit the same song
+7. Open the UI shell for inspection; direct submit requires same-origin /api routing or a Vite proxy
 ```
 
 - [ ] **Step 3: Run full validation**
