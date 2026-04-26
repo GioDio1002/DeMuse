@@ -10,4 +10,5 @@ coverage/
 .worktrees/
 
 # Build artifacts
+*.egg-info/
 frontend/tsconfig.tsbuildinfo
