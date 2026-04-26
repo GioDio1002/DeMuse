@@ -7,6 +7,18 @@ import httpx
 
 from demuse.services.prompts import build_json_repair_prompt, build_music_analysis_prompt
 
+MUSIC_ANALYSIS_KEYS = (
+    "composition",
+    "harmony",
+    "rhythm",
+    "arrangement",
+    "vocal",
+    "emotion",
+    "beginner_explanation",
+)
+
+PROMPT_KEYS = ("universal", "professional", "minimal")
+
 
 class LLMProviderError(RuntimeError):
     def __init__(self, message: str, *, error_code: str = "provider_error") -> None:
@@ -150,15 +162,34 @@ def _strip_code_fence(text: str) -> str:
 def _validate_provider_payload(payload: dict[str, Any]) -> dict[str, Any]:
     prompts = payload.get("ai_music_prompts")
     analysis = payload.get("music_analysis")
-    if not isinstance(prompts, dict) or set(prompts) != {"universal", "professional", "minimal"}:
+    if not isinstance(prompts, dict) or set(prompts) != set(PROMPT_KEYS):
         raise LLMProviderError("LLM response missing required prompt variants", error_code="invalid_json")
     if not isinstance(analysis, dict):
         raise LLMProviderError("LLM response missing music_analysis", error_code="invalid_json")
+
+    if set(analysis) != set(MUSIC_ANALYSIS_KEYS):
+        raise LLMProviderError(
+            "LLM response missing required music_analysis sections", error_code="invalid_json"
+        )
+
+    for key in MUSIC_ANALYSIS_KEYS:
+        if not isinstance(analysis[key], list):
+            raise LLMProviderError(
+                f"LLM response music_analysis.{key} must be a list", error_code="invalid_json"
+            )
+
+    for key in PROMPT_KEYS:
+        if not isinstance(prompts[key], str):
+            raise LLMProviderError(
+                f"LLM response ai_music_prompts.{key} must be a string",
+                error_code="invalid_json",
+            )
+
     style_tags = payload.get("style_tags", [])
     if not isinstance(style_tags, list):
         style_tags = []
     return {
-        "music_analysis": analysis,
-        "ai_music_prompts": {key: str(prompts[key]) for key in ("universal", "professional", "minimal")},
+        "music_analysis": {key: analysis[key] for key in MUSIC_ANALYSIS_KEYS},
+        "ai_music_prompts": {key: prompts[key] for key in PROMPT_KEYS},
         "style_tags": [str(tag) for tag in style_tags],
     }

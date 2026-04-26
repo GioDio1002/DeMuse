@@ -2,7 +2,28 @@ import httpx
 import pytest
 
 from demuse.services.audio import skipped_audio_analysis
-from demuse.services.llm import LLMProviderError, MockLLMProvider, OllamaLLMProvider
+from demuse.services.llm import (
+    LLMProviderError,
+    MockLLMProvider,
+    OllamaLLMProvider,
+    _validate_provider_payload,
+)
+
+
+def valid_provider_payload() -> dict:
+    return {
+        "music_analysis": {
+            "composition": [],
+            "harmony": [],
+            "rhythm": [],
+            "arrangement": [],
+            "vocal": [],
+            "emotion": [],
+            "beginner_explanation": [],
+        },
+        "ai_music_prompts": {"universal": "u", "professional": "p", "minimal": "m"},
+        "style_tags": ["test"],
+    }
 
 
 @pytest.mark.asyncio
@@ -83,3 +104,36 @@ def test_audio_analysis_is_skipped_in_mvp() -> None:
     assert payload["status"] == "skipped"
     assert payload["reason"] == "Audio ingestion is not part of Task 4"
     assert payload["future_supported_inputs"] == ["audio_file", "streaming_url", "stem_tracks"]
+
+
+def test_provider_payload_rejects_missing_music_analysis_section() -> None:
+    payload = valid_provider_payload()
+    del payload["music_analysis"]["rhythm"]
+
+    with pytest.raises(LLMProviderError) as exc_info:
+        _validate_provider_payload(payload)
+
+    assert exc_info.value.error_code == "invalid_json"
+    assert "music_analysis sections" in str(exc_info.value)
+
+
+def test_provider_payload_rejects_non_list_music_analysis_section() -> None:
+    payload = valid_provider_payload()
+    payload["music_analysis"]["composition"] = "single string is invalid"
+
+    with pytest.raises(LLMProviderError) as exc_info:
+        _validate_provider_payload(payload)
+
+    assert exc_info.value.error_code == "invalid_json"
+    assert "music_analysis.composition must be a list" in str(exc_info.value)
+
+
+def test_provider_payload_rejects_non_string_prompt_value() -> None:
+    payload = valid_provider_payload()
+    payload["ai_music_prompts"]["minimal"] = None
+
+    with pytest.raises(LLMProviderError) as exc_info:
+        _validate_provider_payload(payload)
+
+    assert exc_info.value.error_code == "invalid_json"
+    assert "ai_music_prompts.minimal must be a string" in str(exc_info.value)
