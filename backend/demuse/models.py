@@ -37,6 +37,7 @@ class AnalysisJob(Base):
         default=AnalysisJobStatus.queued,
     )
     status_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    warnings: Mapped[list[dict[str, str]]] = mapped_column(json_type, nullable=False, default=list)
     llm_provider: Mapped[str] = mapped_column(String(32), nullable=False)
     llm_model: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -116,8 +117,7 @@ class LLMCallLog(Base):
     )
     provider: Mapped[str] = mapped_column(String(32), nullable=False)
     model: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    prompt: Mapped[str] = mapped_column(Text, nullable=False)
-    response: Mapped[str | None] = mapped_column(Text, nullable=True)
+    request_hash: Mapped[str] = mapped_column(String(128), nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     duration_ms: Mapped[int | None] = mapped_column(nullable=True)

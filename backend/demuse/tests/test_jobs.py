@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from demuse.main import app
-from demuse.services.jobs import JobService
+from demuse.services.jobs import InMemoryJobStorage, JobService
 from demuse.services.llm import LLMProviderError, MockLLMProvider
 from demuse.services.search import ManualStubAdapter, SearchAdapter, SearchOrchestrator
 
@@ -32,7 +32,7 @@ class FailingProvider:
 
 @pytest.mark.asyncio
 async def test_job_service_completes_with_mock_provider() -> None:
-    service = JobService(llm_provider=MockLLMProvider())
+    service = JobService(llm_provider=MockLLMProvider(), storage=InMemoryJobStorage())
 
     job = await service.create_job(song_name="Test Song", singer="Singer", writer=None)
     await service.process_job(job.id)
@@ -53,6 +53,7 @@ async def test_job_service_completes_with_mock_provider() -> None:
 async def test_adapter_failure_completes_with_warning_and_low_confidence() -> None:
     service = JobService(
         llm_provider=MockLLMProvider(),
+        storage=InMemoryJobStorage(),
         search_orchestrator=SearchOrchestrator(adapters=[BrokenAdapter(), ManualStubAdapter()]),
     )
 
@@ -74,7 +75,7 @@ async def test_adapter_failure_completes_with_warning_and_low_confidence() -> No
 
 @pytest.mark.asyncio
 async def test_provider_failure_marks_job_failed_with_actionable_reason() -> None:
-    service = JobService(llm_provider=FailingProvider())
+    service = JobService(llm_provider=FailingProvider(), storage=InMemoryJobStorage())
 
     job = await service.create_job(song_name="Failure Song", singer=None, writer=None)
     await service.process_job(job.id)
@@ -94,6 +95,7 @@ async def test_provider_failure_marks_job_failed_with_actionable_reason() -> Non
 async def test_no_adapter_no_evidence_completes_with_low_confidence_limitation() -> None:
     service = JobService(
         llm_provider=MockLLMProvider(),
+        storage=InMemoryJobStorage(),
         search_orchestrator=SearchOrchestrator(adapters=[]),
     )
 
@@ -112,7 +114,7 @@ async def test_no_adapter_no_evidence_completes_with_low_confidence_limitation()
 
 
 def test_api_job_and_report_routes_for_missing_running_and_completed_jobs() -> None:
-    service = JobService(llm_provider=MockLLMProvider())
+    service = JobService(llm_provider=MockLLMProvider(), storage=InMemoryJobStorage())
     app.state.job_service = service
     client = TestClient(app)
     missing_id = uuid4()
@@ -189,3 +191,52 @@ def test_api_job_and_report_routes_for_missing_running_and_completed_jobs() -> N
         running_markdown_report.json()["detail"]
         == "Report is not available until the job completes."
     )
+
+@pytest.fixture
+def sqlalchemy_storage():
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from demuse.database import Base
+    from demuse.services.jobs import SQLAlchemyJobStorage
+
+    engine = create_engine("sqlite+pysqlite:///:memory:", connect_args={"check_same_thread": False})
+    Base.metadata.create_all(engine)
+    SessionFactory = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
+    return SQLAlchemyJobStorage(SessionFactory)
+
+
+@pytest.mark.asyncio
+async def test_sqlalchemy_storage_persists_completed_job(sqlalchemy_storage) -> None:
+    service = JobService(llm_provider=MockLLMProvider(), storage=sqlalchemy_storage)
+
+    job = await service.create_job(song_name="Persisted Song", singer="Singer", writer=None)
+    await service.process_job(job.id)
+
+    reloaded = service.get_job(job.id)
+    assert reloaded is not None
+    assert reloaded.status == "completed"
+    assert reloaded.report is not None
+    assert reloaded.markdown_report is not None
+    assert reloaded.evidence
+    assert reloaded.llm_call_logs
+    assert reloaded.llm_call_logs[0].request_hash
+    assert reloaded.report["song"]["song_name"] == "Persisted Song"
+
+
+@pytest.mark.asyncio
+async def test_sqlalchemy_storage_persists_warnings(sqlalchemy_storage) -> None:
+    service = JobService(
+        llm_provider=MockLLMProvider(),
+        storage=sqlalchemy_storage,
+        search_orchestrator=SearchOrchestrator(adapters=[BrokenAdapter(), ManualStubAdapter()]),
+    )
+
+    job = await service.create_job(song_name="Warning Persistence", singer=None, writer=None)
+    await service.process_job(job.id)
+
+    reloaded = service.get_job(job.id)
+    assert reloaded is not None
+    assert reloaded.warnings == [
+        {"adapter": "broken_stub", "error": "adapter exploded", "error_type": "RuntimeError"}
+    ]

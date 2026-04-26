@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 import hashlib
@@ -8,7 +9,12 @@ from time import perf_counter
 from typing import Any, Protocol
 from uuid import UUID, uuid4
 
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session, sessionmaker
+
+from demuse.database import SessionLocal
 from demuse.logging import log_event
+from demuse.models import AnalysisJob, AnalysisReport, EvidenceItem, LLMCallLog
 from demuse.services.audio import skipped_audio_analysis
 from demuse.services.evidence import NormalizedEvidenceItem
 from demuse.services.llm import LLMProvider, LLMProviderError, MockLLMProvider
@@ -105,6 +111,103 @@ class InMemoryJobStorage:
         return job
 
 
+class SQLAlchemyJobStorage:
+    def __init__(self, session_factory: sessionmaker[Session] | Callable[[], Session] = SessionLocal):
+        self.session_factory = session_factory
+
+    def create_job(
+        self,
+        *,
+        song_name: str,
+        singer: str | None,
+        writer: str | None,
+        llm_provider: str,
+        llm_model: str | None,
+    ) -> JobRecord:
+        with self.session_factory() as session:
+            row = AnalysisJob(
+                song_name=song_name,
+                singer=singer,
+                writer=writer,
+                status="queued",
+                llm_provider=llm_provider,
+                llm_model=llm_model,
+            )
+            session.add(row)
+            session.commit()
+            session.refresh(row)
+            return _job_from_row(row)
+
+    def get_job(self, job_id: UUID) -> JobRecord | None:
+        with self.session_factory() as session:
+            row = session.get(AnalysisJob, job_id)
+            if row is None:
+                return None
+            return _job_from_row(row)
+
+    def save_job(self, job: JobRecord) -> JobRecord:
+        with self.session_factory() as session:
+            row = session.get(AnalysisJob, job.id)
+            if row is None:
+                row = AnalysisJob(id=job.id)
+                session.add(row)
+
+            row.song_name = job.song_name
+            row.singer = job.singer
+            row.writer = job.writer
+            row.status = job.status
+            row.status_reason = job.status_reason
+            row.warnings = job.warnings
+            row.llm_provider = job.llm_provider
+            row.llm_model = job.llm_model
+            row.updated_at = datetime.now(UTC)
+
+            session.execute(delete(EvidenceItem).where(EvidenceItem.analysis_job_id == job.id))
+            for item in job.evidence:
+                session.add(
+                    EvidenceItem(
+                        analysis_job_id=job.id,
+                        source_platform=item.source_platform,
+                        evidence_type=item.evidence_type,
+                        content=item.content,
+                        url=item.url,
+                        confidence=item.confidence,
+                        evidence_metadata=dict(item.metadata),
+                    )
+                )
+
+            session.execute(delete(AnalysisReport).where(AnalysisReport.analysis_job_id == job.id))
+            if job.report is not None and job.markdown_report is not None:
+                session.add(
+                    AnalysisReport(
+                        analysis_job_id=job.id,
+                        report_json=job.report,
+                        markdown=job.markdown_report,
+                    )
+                )
+
+            session.execute(delete(LLMCallLog).where(LLMCallLog.analysis_job_id == job.id))
+            for call in job.llm_call_logs:
+                session.add(
+                    LLMCallLog(
+                        analysis_job_id=job.id,
+                        provider=call.provider,
+                        model=call.model,
+                        request_hash=call.request_hash,
+                        status=call.status,
+                        error_message=call.error_message,
+                        duration_ms=call.duration_ms,
+                        created_at=call.created_at,
+                    )
+                )
+
+            session.commit()
+            loaded = session.get(AnalysisJob, job.id)
+            if loaded is None:
+                raise RuntimeError("Saved job could not be reloaded")
+            return _job_from_row(loaded)
+
+
 class JobService:
     def __init__(
         self,
@@ -115,7 +218,7 @@ class JobService:
     ) -> None:
         self.llm_provider = llm_provider or MockLLMProvider()
         self.search_orchestrator = search_orchestrator or SearchOrchestrator()
-        self.storage = storage or InMemoryJobStorage()
+        self.storage = storage or SQLAlchemyJobStorage()
 
     async def create_job(
         self,
@@ -313,6 +416,47 @@ class JobService:
     def _provider_model(self) -> str | None:
         model = getattr(self.llm_provider, "model", None)
         return str(model) if model is not None else None
+
+
+def _job_from_row(row: AnalysisJob) -> JobRecord:
+    return JobRecord(
+        id=row.id,
+        song_name=row.song_name,
+        singer=row.singer,
+        writer=row.writer,
+        status=row.status,
+        status_reason=row.status_reason,
+        llm_provider=row.llm_provider,
+        llm_model=row.llm_model,
+        evidence=[
+            NormalizedEvidenceItem(
+                source_platform=item.source_platform,
+                evidence_type=item.evidence_type,
+                content=item.content,
+                url=item.url,
+                confidence=item.confidence,
+                metadata=dict(item.evidence_metadata or {}),
+            )
+            for item in row.evidence_items
+        ],
+        warnings=list(row.warnings or []),
+        report=dict(row.report.report_json) if row.report is not None else None,
+        markdown_report=row.report.markdown if row.report is not None else None,
+        llm_call_logs=[
+            LLMCallRecord(
+                provider=call.provider,
+                model=call.model,
+                request_hash=call.request_hash,
+                status=call.status,
+                duration_ms=call.duration_ms,
+                error_message=call.error_message,
+                created_at=call.created_at,
+            )
+            for call in row.llm_call_logs
+        ],
+        created_at=row.created_at,
+        updated_at=row.updated_at,
+    )
 
 
 def _append_warning_limitations(report: dict[str, Any], warnings: list[dict[str, str]]) -> None:
