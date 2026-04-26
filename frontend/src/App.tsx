@@ -23,7 +23,18 @@ export default function App() {
 
   const activeJobId = jobStatus?.job_id ?? createdJob?.job_id ?? null;
   const activeJob = jobStatus ?? createdJob;
-  const shouldPoll = activeJobId && jobStatus?.status !== "completed" && jobStatus?.status !== "failed" && !error;
+  const shouldPoll = Boolean(
+    activeJobId &&
+      isLoading &&
+      !error &&
+      jobStatus?.status !== "completed" &&
+      jobStatus?.status !== "failed",
+  );
+
+  const stopWithError = (caught: unknown, fallback: string) => {
+    setIsLoading(false);
+    setError(caught instanceof Error ? caught.message : fallback);
+  };
 
   const refreshJob = async (jobId: string) => {
     const nextStatus = await getAnalysisJob(jobId);
@@ -45,6 +56,7 @@ export default function App() {
   const handleSubmit = async (values: SongFormValues) => {
     setError(null);
     setIsLoading(true);
+    setCreatedJob(null);
     setReport(null);
     setJobStatus(null);
 
@@ -57,19 +69,22 @@ export default function App() {
       setCreatedJob(job);
       await refreshJob(job.job_id);
     } catch (caught) {
-      setIsLoading(false);
-      setError(caught instanceof Error ? caught.message : "The analysis request failed.");
+      stopWithError(caught, "The analysis request failed.");
     }
   };
 
   useEffect(() => {
-    if (!shouldPoll) {
+    if (!shouldPoll || !activeJobId) {
       return;
     }
 
-    const timer = window.setInterval(() => {
-      void refreshJob(activeJobId);
-    }, 1800);
+    const pollJob = () => {
+      void refreshJob(activeJobId).catch((caught: unknown) => {
+        stopWithError(caught, "The analysis status check failed.");
+      });
+    };
+
+    const timer = window.setInterval(pollJob, 1800);
 
     return () => window.clearInterval(timer);
   }, [activeJobId, shouldPoll]);

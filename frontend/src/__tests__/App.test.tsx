@@ -1,6 +1,6 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "../App";
 import * as api from "../api";
@@ -52,9 +52,44 @@ const completedReport: AnalysisReport = {
   style_tags: ["modal jazz", "nocturne", "studio room"],
 };
 
+function captureAnalysisPoll() {
+  let poll: (() => void) | undefined;
+  const realSetInterval = window.setInterval.bind(window);
+  const realClearInterval = window.clearInterval.bind(window);
+
+  vi.spyOn(window, "setInterval").mockImplementation(
+    (handler: TimerHandler, timeout?: number, ...args: unknown[]) => {
+      if (timeout === 1800) {
+        poll = handler as () => void;
+        return 1;
+      }
+      return realSetInterval(handler, timeout, ...args);
+    },
+  );
+  vi.spyOn(window, "clearInterval").mockImplementation((id: number | undefined) => {
+    if (id === 1) {
+      poll = undefined;
+      return;
+    }
+    realClearInterval(id);
+  });
+
+  return {
+    get poll() {
+      return poll;
+    },
+  };
+}
+
 describe("App", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.useRealTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   it("renders completed report sections from API responses", async () => {
@@ -106,5 +141,162 @@ describe("App", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/backend unavailable/i);
     await waitFor(() => expect(songInput).toHaveValue("Hallelujah"));
     expect(singerInput).toHaveValue("Jeff Buckley");
+  });
+
+  it("polls queued and running jobs until a completed report renders", async () => {
+    const pollInterval = captureAnalysisPoll();
+
+    mockApi.createAnalysisJob.mockResolvedValue({
+      job_id: "job-poll",
+      status: "queued",
+      llm_provider: "mock",
+      llm_model: "mock-demuse",
+      song_name: "Blue in Green",
+      singer: "Miles Davis",
+      writer: "Bill Evans",
+    });
+    mockApi.getAnalysisJob
+      .mockResolvedValueOnce({
+        job_id: "job-poll",
+        status: "queued",
+        status_reason: null,
+        report_available: false,
+        llm_provider: "mock",
+        llm_model: "mock-demuse",
+        warnings: [],
+        report: null,
+      })
+      .mockResolvedValueOnce({
+        job_id: "job-poll",
+        status: "running",
+        status_reason: null,
+        report_available: false,
+        llm_provider: "mock",
+        llm_model: "mock-demuse",
+        warnings: [],
+        report: null,
+      })
+      .mockResolvedValueOnce({
+        job_id: "job-poll",
+        status: "completed",
+        status_reason: null,
+        report_available: true,
+        llm_provider: "mock",
+        llm_model: "mock-demuse",
+        warnings: [],
+        report: completedReport,
+      });
+
+    render(<App />);
+
+    await userEvent.type(screen.getByLabelText(/song name/i), "Blue in Green");
+    await userEvent.click(screen.getByRole("button", { name: /analyze/i }));
+
+    await waitFor(() => expect(screen.getByText(/Queued/i)).toBeInTheDocument());
+    expect(pollInterval.poll).toBeDefined();
+
+    await act(async () => {
+      pollInterval.poll?.();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(screen.getByText(/Running/i)).toBeInTheDocument());
+
+    await act(async () => {
+      pollInterval.poll?.();
+      await Promise.resolve();
+    });
+    await waitFor(() =>
+      expect(screen.getByText(/modal jazz ballad form/i)).toBeInTheDocument(),
+    );
+    expect(mockApi.getAnalysisJob).toHaveBeenCalledTimes(3);
+  });
+
+  it("stops loading and shows an error when a poll request rejects", async () => {
+    const pollInterval = captureAnalysisPoll();
+
+    mockApi.createAnalysisJob.mockResolvedValue({
+      job_id: "job-error",
+      status: "queued",
+      llm_provider: "mock",
+      llm_model: "mock-demuse",
+      song_name: "Blue in Green",
+      singer: null,
+      writer: null,
+    });
+    mockApi.getAnalysisJob
+      .mockResolvedValueOnce({
+        job_id: "job-error",
+        status: "running",
+        status_reason: null,
+        report_available: false,
+        llm_provider: "mock",
+        llm_model: "mock-demuse",
+        warnings: [],
+        report: null,
+      })
+      .mockRejectedValueOnce(new Error("Polling network break"));
+
+    render(<App />);
+
+    await userEvent.type(screen.getByLabelText(/song name/i), "Blue in Green");
+    await userEvent.click(screen.getByRole("button", { name: /analyze/i }));
+    await waitFor(() => expect(screen.getByText(/Running/i)).toBeInTheDocument());
+    expect(pollInterval.poll).toBeDefined();
+
+    await act(async () => {
+      pollInterval.poll?.();
+      await Promise.resolve();
+    });
+
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(/polling network break/i),
+    );
+    expect(screen.getByRole("button", { name: /analyze song/i })).not.toBeDisabled();
+
+    await act(async () => {
+      pollInterval.poll?.();
+      await Promise.resolve();
+    });
+    expect(mockApi.getAnalysisJob).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not keep the previous active job visible after a second submission fails", async () => {
+    mockApi.createAnalysisJob
+      .mockResolvedValueOnce({
+        job_id: "job-first",
+        status: "queued",
+        llm_provider: "mock",
+        llm_model: "mock-demuse",
+        song_name: "Blue in Green",
+        singer: "Miles Davis",
+        writer: "Bill Evans",
+      })
+      .mockRejectedValueOnce(new Error("Second submit failed"));
+    mockApi.getAnalysisJob.mockResolvedValue({
+      job_id: "job-first",
+      status: "completed",
+      status_reason: null,
+      report_available: true,
+      llm_provider: "mock",
+      llm_model: "mock-demuse",
+      warnings: [],
+      report: completedReport,
+    });
+
+    render(<App />);
+
+    const songInput = screen.getByLabelText(/song name/i);
+    await userEvent.type(songInput, "Blue in Green");
+    await userEvent.click(screen.getByRole("button", { name: /analyze/i }));
+    expect(await screen.findByText(/Completed/i)).toBeInTheDocument();
+    expect(screen.getByText(/mock-demuse/i)).toBeInTheDocument();
+
+    await userEvent.clear(songInput);
+    await userEvent.type(songInput, "Hallelujah");
+    await userEvent.click(screen.getByRole("button", { name: /analyze/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/second submit failed/i);
+    expect(screen.getByText(/Ready for a fresh song analysis/i)).toBeInTheDocument();
+    expect(screen.queryByText(/mock-demuse/i)).not.toBeInTheDocument();
   });
 });
