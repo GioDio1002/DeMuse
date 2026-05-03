@@ -16,7 +16,7 @@ export function JobStatus({ job, error, isLoading }: JobStatusProps) {
       <p className="eyebrow">Session status</p>
       <div className="status-row">
         <span className="status-dot" />
-        <strong>{formatStatus(label)}</strong>
+        <strong className="status-text">{formatStatus(label)}</strong>
       </div>
       {job ? (
         <p className="status-meta">

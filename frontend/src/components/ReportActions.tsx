@@ -35,7 +35,7 @@ export function ReportActions({ jobId, report }: ReportActionsProps) {
         Copy Markdown
       </button>
       <button type="button" onClick={() => void copyJson()} disabled={!jobId || !report}>
-        Copy JSON
+        JSON Export
       </button>
       {message ? <span>{message}</span> : null}
     </div>

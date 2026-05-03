@@ -118,27 +118,70 @@ export default function App() {
   }, [activeJobId, shouldPoll]);
 
   return (
-    <main className="app-shell">
-      <section className="hero-card">
-        <div className="hero-copy">
-          <p className="eyebrow">DeMuse MVP</p>
-          <h1>Song analysis with a prompt studio finish.</h1>
-          <p className="lede">
-            Feed in song metadata, review the evidence board, then turn the structured analysis into
-            copy-ready prompts for AI music systems.
-          </p>
+    <div className="studio-shell">
+      <aside className="studio-sidebar">
+        <div className="sidebar-brand">
+          <p className="sidebar-brand-mark">◈</p>
+          <div>
+            <p className="eyebrow sidebar-eyebrow">DeMuse</p>
+            <p className="sidebar-subtitle">Analyst Console</p>
+          </div>
         </div>
-        <SongForm onSubmit={handleSubmit} disabled={isLoading} />
-        <JobStatus job={activeJob} error={error} isLoading={isLoading} />
-      </section>
+        <nav className="sidebar-nav">
+          <a className="sidebar-nav-item active" href="#" aria-current="page">
+            Workspace
+          </a>
+          <a className="sidebar-nav-item" href="#">
+            Archives
+          </a>
+          <a className="sidebar-nav-item" href="#">
+            Source Feeds
+          </a>
+          <a className="sidebar-nav-item" href="#">
+            Settings
+          </a>
+        </nav>
+        <div className="sidebar-footer">
+          <a className="sidebar-nav-item" href="#">
+            Help
+          </a>
+          <a className="sidebar-nav-item" href="#">
+            Logout
+          </a>
+        </div>
+      </aside>
 
-      <ReportActions jobId={activeJobId} report={report} />
+      <div className="studio-main">
+        <header className="top-nav">
+          <p className="eyebrow nav-eyebrow">Analyst console</p>
+          <h1 className="brand-title">DeMuse</h1>
+          <span className="top-kpi">session ready</span>
+        </header>
 
-      <div className="workspace-grid">
-        <EvidenceColumn evidenceSummary={report?.evidence_summary} />
-        <AnalysisPanel report={report} />
-        <PromptCards prompts={report?.ai_music_prompts} styleTags={report?.style_tags ?? []} />
+        <main className="app-shell">
+          <section className="command-strip">
+            <section className="hero-copy panel-shell">
+              <p className="eyebrow">Song Analysis Studio</p>
+              <h1>Song analysis with structured prompt output</h1>
+              <p className="lede">
+                Enter metadata, track job progress, and generate editorial quality evidence-backed
+                analysis plus AI-ready prompts in one screen.
+              </p>
+            </section>
+            <SongForm onSubmit={handleSubmit} disabled={isLoading} />
+            <section className="status-wrap">
+              <JobStatus job={activeJob} error={error} isLoading={isLoading} />
+              <ReportActions jobId={activeJobId} report={report} />
+            </section>
+          </section>
+
+          <div className="workspace-grid">
+            <EvidenceColumn evidenceSummary={report?.evidence_summary} />
+            <AnalysisPanel report={report} />
+            <PromptCards prompts={report?.ai_music_prompts} styleTags={report?.style_tags ?? []} />
+          </div>
+        </main>
       </div>
-    </main>
+    </div>
   );
 }
